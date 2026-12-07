@@ -1,0 +1,116 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/bidarva/turboguard-api
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r api/requirements.txt pytest httpx ruff
+      - run: ruff check .
+      - run: python -m pytest -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  kubernetes-e2e:
+    # Deploys everything to a throwaway Kubernetes cluster and checks it end to end:
+    # rollout, predictions, Prometheus scraping and the drift alarm.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: turboguard
+      - name: Build the image and load it into the cluster
+        run: |
+          docker build -t turboguard-api:local .
+          kind load docker-image turboguard-api:local --name turboguard
+      - name: Install Prometheus, Grafana and the Prometheus Operator
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm install monitoring prometheus-community/kube-prometheus-stack \
+            -n monitoring --create-namespace -f k8s/monitoring/kube-prometheus-stack-values.yaml \
+            --set nodeExporter.enabled=false --set alertmanager.enabled=false --wait --timeout 8m
+      - name: Deploy TurboGuard
+        run: |
+          kubectl apply -k k8s/overlays/kind
+          kubectl apply -k k8s/monitoring
+          kubectl -n turboguard rollout status deploy/turboguard-api --timeout=180s
+          kubectl -n turboguard get pods -o wide
+      - name: Send traffic, including a faulty sensor
+        run: |
+          pip install -q -r api/requirements.txt requests
+          kubectl -n turboguard port-forward svc/turboguard-api 8000:80 > /dev/null 2>&1 &
+          sleep 5
+          curl -sf localhost:8000/model
+          python scripts/simulate_traffic.py --url http://localhost:8000 --rounds 30 --fault-round 12
+      - name: Check Prometheus scraped the pods and saw the drift
+        run: |
+          kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090 > /dev/null 2>&1 &
+          sleep 50  # let Prometheus scrape a few times
+          q() { curl -sfG localhost:9090/api/v1/query --data-urlencode "query=$1"; }
+          echo "Targets up:"; q 'up{namespace="turboguard"}' | tee up.json
+          python -c "import json; r=json.load(open('up.json'))['data']['result']; assert r and all(x['value'][1]=='1' for x in r), r"
+          echo "Drift:"; q 'max(turboguard_drift_psi_max)' | tee drift.json
+          python -c "import json; v=float(json.load(open('drift.json'))['data']['result'][0]['value'][1]); print('max PSI', v); assert v > 0.25"
+          echo "Alert rule loaded:"; curl -sf localhost:9090/api/v1/rules | grep -o TurboGuardDataDrift | head -1
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          kubectl -n turboguard describe pods | tail -50
+          kubectl -n turboguard logs -l app=turboguard-api --tail=50

@@ -1,0 +1,34 @@
+{
+  "data": "NASA C-MAPSS FD001",
+  "test_engines": 100,
+  "rul_cap": 125,
+  "split_engines": {
+    "train": 70,
+    "validation": 15,
+    "calibration": 15
+  },
+  "results": {
+    "ridge": {
+      "val_rmse": 17.043807983398438,
+      "test_rmse": 15.415639877319336,
+      "test_mae": 12.51268196105957,
+      "test_nasa_score": 435.49176520078885
+    },
+    "gradient_boosting": {
+      "val_rmse": 13.39125889692417,
+      "test_rmse": 12.803764258741625,
+      "test_mae": 9.618503063504818,
+      "test_nasa_score": 241.41225425643867
+    },
+    "cnn": {
+      "val_rmse": 12.760478973388672,
+      "test_rmse": 13.566202163696289,
+      "test_mae": 10.127681732177734,
+      "test_nasa_score": 307.9209566859562
+    }
+  },
+  "champion": "cnn",
+  "conformal_radius": 23.54723358154297,
+  "test_coverage": 0.92,
+  "registered_model_version": 1
+}

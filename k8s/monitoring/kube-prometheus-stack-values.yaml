@@ -1,0 +1,16 @@
+# helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace \
+#   -f k8s/monitoring/kube-prometheus-stack-values.yaml
+prometheus:
+  prometheusSpec:
+    # pick up ServiceMonitors and rules from every namespace, not only this Helm release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+grafana:
+  adminPassword: change-me
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+alertmanager:
+  enabled: true

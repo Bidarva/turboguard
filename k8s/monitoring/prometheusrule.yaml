@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: turboguard-alerts
+  labels: {release: monitoring}
+spec:
+  groups:
+    - name: turboguard
+      rules:
+        - alert: TurboGuardDataDrift
+          expr: max(turboguard_drift_psi_max) > 0.25
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Sensor data no longer looks like the training data (PSI {{ $value | printf "%.2f" }})
+            description: Check the sensors with the highest PSI on the Grafana dashboard, then retrain or fix them.
+        - alert: TurboGuardUrgentEngines
+          expr: sum(increase(turboguard_predictions_total{status="urgent"}[15m])) > 0
+          labels: {severity: info}
+          annotations:
+            summary: At least one engine needs maintenance within about 20 cycles
+        - alert: TurboGuardSlowPredictions
+          expr: histogram_quantile(0.95, sum(rate(turboguard_request_seconds_bucket[5m])) by (le)) > 0.5
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: 95% of requests take longer than 0.5 s

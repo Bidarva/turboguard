@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+data/
+mlruns/
+mlartifacts/
+mlflow.db
+.terraform/
+*.tfstate*
+.terraform.lock.hcl
+.streamlit/secrets.toml

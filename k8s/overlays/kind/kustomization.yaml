@@ -1,0 +1,9 @@
+# Local cluster (kind / k3d): use the image built on this machine
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/bidarva/turboguard-api
+    newName: turboguard-api
+    newTag: local

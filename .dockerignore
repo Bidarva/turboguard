@@ -1,0 +1,16 @@
+.git
+.github
+mlflow.db
+mlruns
+mlartifacts
+data
+docs
+tests
+dashboard
+scripts
+src
+k8s
+terraform
+**/__pycache__
+models/*.npz
+models/metrics.json
